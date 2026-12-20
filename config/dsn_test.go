@@ -565,3 +565,54 @@ func Test_DSN_WithDatabase(t *testing.T) {
 		})
 	}
 }
+
+func Test_DSN_HasDatabase(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  bool
+	}{
+		{
+			name:  "URL with database path",
+			input: "postgresql://user:pass@localhost:5432/postgres?sslmode=disable",
+			want:  true,
+		},
+		{
+			name:  "URL with trailing slash only",
+			input: "postgresql://postgres_exporter:pass@localhost:5432/?sslmode=disable",
+			want:  false,
+		},
+		{
+			name:  "URL without path",
+			input: "postgresql://postgres_exporter:pass@localhost:5432?sslmode=disable",
+			want:  false,
+		},
+		{
+			name:  "URL with dbname query parameter",
+			input: "postgresql://postgres_exporter:pass@localhost:5432?dbname=postgres",
+			want:  true,
+		},
+		{
+			name:  "key-value with dbname",
+			input: "host=localhost user=postgres_exporter dbname=postgres",
+			want:  true,
+		},
+		{
+			name:  "key-value without dbname",
+			input: "host=localhost user=postgres_exporter sslmode=disable",
+			want:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := dsnFromString(tt.input)
+			if err != nil {
+				t.Fatalf("dsnFromString() error = %v", err)
+			}
+			if got := d.HasDatabase(); got != tt.want {
+				t.Fatalf("HasDatabase() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

@@ -75,7 +75,7 @@ func (i *instance) setup(ctx context.Context) error {
 	if i.version.EQ(semver.Version{}) {
 		version, versionString, err := queryVersion(ctx, i.db)
 		if err != nil {
-			return fmt.Errorf("error querying postgresql version: %w", err)
+			return fmt.Errorf("error querying postgresql version: %w", decorateConnectionError(err, i.dsn))
 		}
 		i.version, i.versionString = version, versionString
 	}

@@ -163,6 +163,12 @@ func (d DSN) WithDatabase(database string) DSN {
 	return d
 }
 
+// HasDatabase reports whether d explicitly specifies a database name via path
+// or the dbname query parameter.
+func (d DSN) HasDatabase() bool {
+	return strings.TrimPrefix(d.path, "/") != "" || d.query.Get("dbname") != ""
+}
+
 // NewDSN parses a connection string into a DSN.
 func NewDSN(in string) (DSN, error) {
 	return dsnFromString(in)

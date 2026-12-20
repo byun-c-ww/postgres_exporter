@@ -16,6 +16,7 @@ package collector
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/lib/pq"
@@ -64,5 +65,88 @@ func TestIsObjectNotInPrerequisiteState(t *testing.T) {
 		if got := isObjectNotInPrerequisiteState(tc.err); got != tc.want {
 			t.Errorf("%s: isObjectNotInPrerequisiteState = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestIsInvalidCatalogName(t *testing.T) {
+	invalidCatalog := &pq.Error{Code: "3D000", Message: `database "postgres_exporter" does not exist`}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"invalid_catalog_name", invalidCatalog, true},
+		{"wrapped invalid_catalog_name", fmt.Errorf("query: %w", invalidCatalog), true},
+		{"other PostgreSQL error", &pq.Error{Code: "0A000"}, false},
+		{"not a PostgreSQL error", errors.New("connection refused"), false},
+		{"nil", nil, false},
+	} {
+		if got := isInvalidCatalogName(tc.err); got != tc.want {
+			t.Errorf("%s: isInvalidCatalogName = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestDecorateConnectionError(t *testing.T) {
+	missingDBErr := &pq.Error{Code: "3D000", Message: `database "postgres_exporter" does not exist`}
+	otherErr := &pq.Error{Code: "28P01", Message: "password authentication failed"}
+
+	for _, tc := range []struct {
+		name     string
+		err      error
+		dsn      string
+		wantHint bool
+	}{
+		{
+			name:     "3D000 with URL missing database",
+			err:      missingDBErr,
+			dsn:      "postgresql://postgres_exporter:secret@localhost:5432/?sslmode=disable",
+			wantHint: true,
+		},
+		{
+			name:     "3D000 with key-value missing dbname",
+			err:      missingDBErr,
+			dsn:      "host=localhost user=postgres_exporter sslmode=disable",
+			wantHint: true,
+		},
+		{
+			name:     "3D000 with explicit database in URL",
+			err:      missingDBErr,
+			dsn:      "postgresql://postgres_exporter:secret@localhost:5432/customdb?sslmode=disable",
+			wantHint: false,
+		},
+		{
+			name:     "3D000 with explicit dbname in key-value",
+			err:      missingDBErr,
+			dsn:      "host=localhost user=postgres_exporter dbname=customdb",
+			wantHint: false,
+		},
+		{
+			name:     "other PostgreSQL error without database",
+			err:      otherErr,
+			dsn:      "postgresql://postgres_exporter:secret@localhost:5432/?sslmode=disable",
+			wantHint: false,
+		},
+		{
+			name:     "unparsable DSN",
+			err:      missingDBErr,
+			dsn:      "not a dsn",
+			wantHint: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := decorateConnectionError(tc.err, tc.dsn)
+			if !errors.Is(got, tc.err) {
+				t.Fatalf("decorated error %v does not wrap %v", got, tc.err)
+			}
+			hasHint := strings.Contains(got.Error(), "no database specified in DSN")
+			if hasHint != tc.wantHint {
+				t.Fatalf("hasHint = %v, want %v (err = %q)", hasHint, tc.wantHint, got.Error())
+			}
+			if strings.Contains(got.Error(), "secret") {
+				t.Fatalf("decorated error leaked DSN secret: %q", got.Error())
+			}
+		})
 	}
 }

@@ -15,8 +15,10 @@ package collector
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/lib/pq"
+	"github.com/prometheus-community/postgres_exporter/config"
 )
 
 // isFeatureNotSupported reports whether err is a PostgreSQL
@@ -38,4 +40,25 @@ func isNoDataFound(err error) bool {
 func isObjectNotInPrerequisiteState(err error) bool {
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && pqErr.Code == "55000"
+}
+
+// isInvalidCatalogName reports whether err is a PostgreSQL
+// invalid_catalog_name (3D000) error ("database ... does not exist").
+func isInvalidCatalogName(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "3D000"
+}
+
+// decorateConnectionError appends a hint when PostgreSQL rejects a connection
+// with invalid_catalog_name (3D000) and rawDSN omitted a database name,
+// causing libpq/pq to default to the role name.
+func decorateConnectionError(err error, rawDSN string) error {
+	if !isInvalidCatalogName(err) {
+		return err
+	}
+	d, parseErr := config.NewDSN(rawDSN)
+	if parseErr != nil || d.HasDatabase() {
+		return err
+	}
+	return fmt.Errorf("%w (no database specified in DSN, so PostgreSQL defaulted to the user name; specify a database name such as /postgres)", err)
 }
